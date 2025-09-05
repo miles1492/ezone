@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EZONE 재고관리 프로그램</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <!-- Firebase SDK (Compat version for local file execution) -->
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore-compat.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans KR', sans-serif;
+        }
+        .modal-backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        .modal-content {
+            background-color: white;
+            padding: 2rem;
+            border-radius: 0.5rem;
+            width: 90%;
+            max-width: 500px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .table-container {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 p-4 sm:p-6 md:p-8">
+
+    <div class="max-w-7xl mx-auto bg-white p-6 rounded-2xl shadow-lg">
+        <header class="mb-6 border-b pb-4">
+            <h1 class="text-3xl font-bold text-gray-900">EZONE 재고관리 프로그램</h1>
+            <p class="text-gray-500 mt-1">실시간 재고 관리 시스템</p>
+        </header>
+
+        <!-- Announcement Display -->
+        <div class="mb-6 p-4 bg-yellow-100 border-l-4 border-yellow-500 text-yellow-800 rounded-lg shadow">
+            <h3 class="font-bold mb-2"><i class="fas fa-bullhorn mr-2"></i>공지사항</h3>
+            <p id="announcement-display" class="text-sm">공지사항을 불러오는 중...</p>
+        </div>
+
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Left Column: Input & Management -->
+            <div class="lg:col-span-1 space-y-6">
+                <!-- Transaction Input -->
+                <div class="bg-gray-50 p-6 rounded-lg shadow-md">
+                    <h2 class="text-xl font-semibold mb-4 border-b pb-2">재고 입/출고 등록</h2>
+                    <div class="space-y-4">
+                        <div>
+                            <label for="transaction-date" class="block text-sm font-medium text-gray-700">날짜</label>
+                            <input type="date" id="transaction-date" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2">
+                        </div>
+                        <div>
+                            <label for="item-select" class="block text-sm font-medium text-gray-700">품목 선택</label>
+                            <select id="item-select" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2"></select>
+                        </div>
+                        <div>
+                            <label for="incoming-qty" class="block text-sm font-medium text-gray-700">입고 수량</label>
+                            <input type="number" id="incoming-qty" placeholder="0" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2">
+                        </div>
+                        <div>
+                            <label for="outgoing-qty" class="block text-sm font-medium text-gray-700">출고 수량</label>
+                            <input type="number" id="outgoing-qty" placeholder="0" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2">
+                        </div>
+                        <div>
+                            <label for="details" class="block text-sm font-medium text-gray-700">출고 내용</label>
+                            <input type="text" id="details" placeholder="예: OO현장" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2">
+                        </div>
+                        <button id="save-transaction-btn" class="w-full bg-indigo-600 text-white font-bold py-2 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition duration-150 ease-in-out">
+                            <i class="fas fa-save mr-2"></i>저장하기
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Item Management -->
+                <div class="bg-gray-50 p-6 rounded-lg shadow-md">
+                     <h2 class="text-xl font-semibold mb-4 border-b pb-2">품목 관리</h2>
+                     <div class="space-y-3">
+                        <button id="open-item-modal-btn" class="w-full bg-green-600 text-white font-bold py-2 px-4 rounded-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition duration-150 ease-in-out">
+                            <i class="fas fa-plus-circle mr-2"></i>신규 품목 추가 / 관리
+                        </button>
+                        <button id="reset-items-btn" class="w-full bg-amber-500 text-white font-bold py-2 px-4 rounded-md hover:bg-amber-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-amber-400 transition duration-150 ease-in-out">
+                            <i class="fas fa-undo mr-2"></i>초기 품목으로 재설정
+                        </button>
+                     </div>
+                </div>
+                
+                <!-- Announcement Input -->
+                <div class="bg-gray-50 p-6 rounded-lg shadow-md">
+                    <h2 class="text-xl font-semibold mb-4 border-b pb-2">공지사항 관리</h2>
+                    <div class="space-y-4">
+                        <div>
+                            <label for="announcement-input" class="block text-sm font-medium text-gray-700">공지 내용 입력</label>
+                            <textarea id="announcement-input" rows="3" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2" placeholder="전달할 공지사항을 입력하세요..."></textarea>
+                        </div>
+                        <button id="save-announcement-btn" class="w-full bg-orange-500 text-white font-bold py-2 px-4 rounded-md hover:bg-orange-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-500 transition duration-150 ease-in-out">
+                            <i class="fas fa-paper-plane mr-2"></i>공지 저장
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Status & Reporting -->
+            <div class="lg:col-span-2 space-y-6">
+                <!-- Real-time Inventory Status -->
+                <div class="bg-white p-6 rounded-lg shadow-md">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-xl font-semibold">실시간 재고 현황</h2>
+                        <button id="refresh-btn" title="데이터 새로고침" class="bg-gray-200 text-gray-600 hover:bg-gray-300 hover:text-gray-800 text-sm font-bold py-2 px-3 rounded-md transition duration-150 ease-in-out">
+                            <i class="fas fa-sync-alt"></i> 새로고침
+                        </button>
+                    </div>
+                    <div class="table-container border rounded-lg">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">자재명</th>
+                                    <th scope="col" class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">잔여수량</th>
+                                    <th scope="col" class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">수정</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inventory-status-body" class="bg-white divide-y divide-gray-200">
+                                <!-- Data will be populated here -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Low Stock Alerts -->
+                <div id="low-stock-alerts-container">
+                    <h2 class="text-xl font-semibold mb-4">재고 부족 경고</h2>
+                    <ul id="low-stock-list" class="space-y-2">
+                        <!-- Alerts will be populated here -->
+                    </ul>
+                </div>
+
+                <!-- Reporting -->
+                <div class="bg-white p-6 rounded-lg shadow-md">
+                    <h2 class="text-xl font-semibold mb-4">기간별 내역 조회</h2>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <input type="date" id="start-date" class="block w-full rounded-md border-gray-300 shadow-sm p-2">
+                        <input type="date" id="end-date" class="block w-full rounded-md border-gray-300 shadow-sm p-2">
+                        <div class="sm:col-span-2">
+                            <label for="report-item-filter" class="block text-sm font-medium text-gray-700">품목 필터</label>
+                            <select id="report-item-filter" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2"></select>
+                        </div>
+                        <div class="sm:col-span-2 grid grid-cols-2 gap-3">
+                            <button id="generate-report-btn" class="w-full bg-blue-600 text-white font-bold py-2 px-4 rounded-md hover:bg-blue-700 transition duration-150 ease-in-out">
+                               <i class="fas fa-search mr-2"></i>조회하기
+                            </button>
+                             <button id="import-excel-btn" class="w-full bg-teal-600 text-white font-bold py-2 px-4 rounded-md hover:bg-teal-700 transition duration-150 ease-in-out">
+                               <i class="fas fa-file-upload mr-2"></i>엑셀 불러오기
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <input type="file" id="excel-import-input" class="hidden" accept=".xlsx, .xls">
+    
+    <!-- Item Management Modal -->
+    <div id="item-modal" class="modal-backdrop hidden">
+        <div class="modal-content">
+            <h3 id="modal-title" class="text-2xl font-bold mb-6">신규 품목 추가</h3>
+            <div class="space-y-4">
+                <input type="hidden" id="item-id">
+                <div>
+                    <label for="item-name" class="block text-sm font-medium text-gray-700">품목명</label>
+                    <input type="text" id="item-name" placeholder="세라믹울(128K) T:25,W:200,L:7320" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2">
+                </div>
+                 <div>
+                    <label for="item-l-value" class="block text-sm font-medium text-gray-700">L 값 (환산 계산용 - 현재 미사용)</label>
+                    <input type="number" id="item-l-value" placeholder="7320 (숫자만 입력)" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2">
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-4">
+                <button id="cancel-item-modal-btn" class="bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-md hover:bg-gray-400">취소</button>
+                <button id="save-item-btn" class="bg-green-600 text-white font-bold py-2 px-4 rounded-md hover:bg-green-700">저장</button>
+            </div>
+             <hr class="my-6">
+             <h3 class="text-xl font-bold mb-4">등록된 품목 목록</h3>
+             <div id="item-list" class="max-h-60 overflow-y-auto space-y-2"></div>
+        </div>
+    </div>
+        
+    <!-- Stock Adjustment Modal -->
+    <div id="stock-adjustment-modal" class="modal-backdrop hidden">
+        <div class="modal-content">
+            <h3 class="text-2xl font-bold mb-4">재고 수량 조정</h3>
+            <p id="adjustment-item-name" class="mb-6 text-gray-600"></p>
+            <input type="hidden" id="adjustment-item-id">
+            <input type="hidden" id="adjustment-item-current-stock">
+            <div>
+                <label for="new-stock-qty" class="block text-sm font-medium text-gray-700">새로운 재고 수량</label>
+                <input type="number" id="new-stock-qty" placeholder="정확한 수량 입력" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2">
+            </div>
+            <div class="mt-6 flex justify-end gap-4">
+                <button id="cancel-adjustment-btn" class="bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-md hover:bg-gray-400">취소</button>
+                <button id="save-adjustment-btn" class="bg-indigo-600 text-white font-bold py-2 px-4 rounded-md hover:bg-indigo-700">조정 저장</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Alert Modal -->
+    <div id="alert-modal" class="modal-backdrop hidden">
+        <div class="modal-content max-w-sm">
+            <p id="alert-message" class="text-gray-800 mb-6"></p>
+            <div class="flex justify-end">
+                <button id="alert-ok-btn" class="bg-indigo-600 text-white font-bold py-2 px-4 rounded-md hover:bg-indigo-700">확인</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Confirm Modal -->
+    <div id="confirm-modal" class="modal-backdrop hidden">
+        <div class="modal-content max-w-sm">
+            <h3 class="text-lg font-bold mb-4">작업 확인</h3>
+            <p id="confirm-message" class="text-gray-800 mb-6"></p>
+            <div class="flex justify-end gap-4">
+                <button id="confirm-cancel-btn" class="bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-md hover:bg-gray-400">취소</button>
+                <button id="confirm-ok-btn" class="bg-red-600 text-white font-bold py-2 px-4 rounded-md hover:bg-red-700">확인</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Firebase Configuration ---
+        // 중요: 이 프로그램은 온라인 데이터베이스를 사용합니다.
+        // 현재 환경에서는 접속 정보(__firebase_config)가 자동으로 제공되지만,
+        // 이 HTML 파일을 PC에 저장해서 실행하면, 접속 정보가 없으므로
+        // 다른 빈 데이터베이스에 연결됩니다. (데이터가 연동되지 않는 이유)
+        // 여러 PC에서 동일한 데이터를 공유하려면, 모든 사용자가
+        // 동일한 환경에서 이 프로그램을 실행해야 합니다. (예: 웹 호스팅된 주소 공유)
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : { apiKey: "YOUR_API_KEY", authDomain: "YOUR_AUTH_DOMAIN", projectId: "YOUR_PROJECT_ID" };
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-inventory-app';
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+        const auth = firebase.auth();
+
+        let userId = null;
+        let items = [];
+        let confirmCallback = null;
+
+        // --- Collections ---
+        let itemsCol;
+        let transactionsCol;
+        let announcementsCol;
+        
+        // --- UI Element Getters ---
+        const getEl = (id) => document.getElementById(id);
+
+        // --- Auth State Change ---
+        auth.onAuthStateChanged(async (user) => {
+            if (user) {
+                userId = user.uid;
+                itemsCol = db.collection(`artifacts/${appId}/public/data/inventory_items`);
+                transactionsCol = db.collection(`artifacts/${appId}/public/data/inventory_transactions`);
+                announcementsCol = db.collection(`artifacts/${appId}/public/data/inventory_announcements`);
+                await initializeAppLogic();
+            } else {
+                try {
+                     if (typeof __initial_auth_token !== 'undefined') {
+                        await auth.signInWithCustomToken(__initial_auth_token);
+                    } else {
+                        await auth.signInAnonymously();
+                    }
+                } catch (error) {
+                    console.error("Error signing in:", error);
+                    showAlert("데이터베이스 연결에 실패했습니다. 인터넷 연결을 확인하거나 잠시 후 다시 시도해주세요.");
+                }
+            }
+        });
+
+        // --- Main App Logic ---
+        async function initializeAppLogic() {
+            setInitialDates();
+            setupEventListeners();
+            
+            // Real-time listeners
+            itemsCol.onSnapshot((snapshot) => {
+                items = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                items.sort((a, b) => a.name.localeCompare(b.name));
+                if (items.length === 0) {
+                    addInitialItems();
+                }
+                populateItemDropdown();
+                populateReportFilterDropdown();
+                renderItemList();
+                calculateAndRenderInventory(null);
+            });
+            
+            announcementsCol.doc('current').onSnapshot((docSnap) => {
+                const announcementText = docSnap.exists && docSnap.data().text ? docSnap.data().text : '등록된 공지사항이 없습니다.';
+                getEl('announcement-display').innerText = announcementText;
+                getEl('announcement-input').value = docSnap.exists ? docSnap.data().text : '';
+            });
+        }
+        
+        // --- Initial Data Setup ---
+        const initialItems = [
+            { name: "세라믹울(128K) T:25,W:200,L:7320", l_value: 7320 },
+            { name: "세라믹울(96K) T:25,W:200,L:7320", l_value: 7320 },
+            { name: "세라믹울(96K) T:25,W:300,L:7320", l_value: 7320 },
+            { name: "세라믹울(96K) T:25,W:400,L:7320", l_value: 7320 },
+            { name: "세라믹울(96K) T:25,W:610,L:7320", l_value: 7320 },
+            { name: "세라믹울(96K) T:38,W:200,L:4600", l_value: 4600 },
+            { name: "세라믹울(96K) T:38,W:400,L:4800", l_value: 4800 },
+            { name: "세라믹울(96K) T:50,W:400,L:3800", l_value: 3800 },
+            { name: "세라믹울(96K) T:50,W:610,L:3600", l_value: 3600 },
+            { name: "그라스울-24K T:25 W:1000,L:20m", l_value: 20000 },
+            { name: "그라스울-24K T:25 W:1400,L:20m", l_value: 20000 },
+            { name: "그라스울-24K T:50,W:1000,L:10m", l_value: 10000 },
+            { name: "그라스울-24K T:50,W:1400,L:20m", l_value: 20000 }
+        ];
+
+        async function addInitialItems() {
+             for (const item of initialItems) {
+                 await itemsCol.add(item);
+             }
+        }
+        
+        // --- Custom Modals ---
+        function showAlert(message) {
+            getEl('alert-message').innerText = message;
+            getEl('alert-modal').classList.remove('hidden');
+        }
+
+        function showConfirm(message, callback) {
+            getEl('confirm-message').innerText = message;
+            confirmCallback = callback;
+            getEl('confirm-modal').classList.remove('hidden');
+        }
+
+        function hideConfirm() {
+            getEl('confirm-modal').classList.add('hidden');
+            confirmCallback = null;
+        }
+
+        // --- Date Handling ---
+        function getLocalDate() {
+            const date = new Date();
+            const offset = date.getTimezoneOffset() * 60000;
+            const localDate = new Date(date.getTime() - offset);
+            return localDate.toISOString().split('T')[0];
+        }
+        
+        function setInitialDates() {
+            const today = getLocalDate();
+            getEl('transaction-date').value = today;
+            getEl('start-date').value = new Date(new Date().setMonth(new Date().getMonth() - 1)).toISOString().split('T')[0];
+            getEl('end-date').value = today;
+        }
+
+        // --- Event Listeners Setup ---
+        function setupEventListeners() {
+            getEl('save-transaction-btn').addEventListener('click', saveTransaction);
+            getEl('open-item-modal-btn').addEventListener('click', () => openItemModal());
+            getEl('cancel-item-modal-btn').addEventListener('click', closeItemModal);
+            getEl('save-item-btn').addEventListener('click', saveItem);
+            getEl('generate-report-btn').addEventListener('click', generateReport);
+            getEl('refresh-btn').addEventListener('click', () => location.reload());
+            getEl('reset-items-btn').addEventListener('click', resetItems);
+            getEl('save-announcement-btn').addEventListener('click', saveAnnouncement);
+            getEl('cancel-adjustment-btn').addEventListener('click', closeStockAdjustmentModal);
+            getEl('save-adjustment-btn').addEventListener('click', saveStockAdjustment);
+            getEl('import-excel-btn').addEventListener('click', () => getEl('excel-import-input').click());
+            getEl('excel-import-input').addEventListener('change', importFromExcel);
+            
+            getEl('alert-ok-btn').addEventListener('click', () => getEl('alert-modal').classList.add('hidden'));
+            getEl('confirm-cancel-btn').addEventListener('click', hideConfirm);
+            getEl('confirm-ok-btn').addEventListener('click', () => {
+                if (confirmCallback) confirmCallback();
+                hideConfirm();
+            });
+        }
+
+        // --- Item Management ---
+        function openItemModal(item = null) {
+            getEl('modal-title').textContent = item ? '품목 수정' : '신규 품목 추가';
+            getEl('item-id').value = item ? item.id : '';
+            getEl('item-name').value = item ? item.name : '';
+            getEl('item-l-value').value = item ? item.l_value : '';
+            getEl('item-modal').classList.remove('hidden');
+        }
+
+        function closeItemModal() {
+            getEl('item-modal').classList.add('hidden');
+        }
+
+        async function saveItem() {
+            const id = getEl('item-id').value;
+            const name = getEl('item-name').value.trim();
+            const l_value = parseFloat(getEl('item-l-value').value);
+
+            if (!name || isNaN(l_value)) {
+                showAlert('품목명과 L값을 올바르게 입력해주세요.');
+                return;
+            }
+
+            const itemData = { name, l_value };
+
+            try {
+                if (id) {
+                    await itemsCol.doc(id).set(itemData);
+                } else {
+                    await itemsCol.add(itemData);
+                }
+                closeItemModal();
+            } catch (error) {
+                console.error("Error saving item:", error);
+                showAlert('품목 저장에 실패했습니다.');
+            }
+        }
+
+        function renderItemList() {
+            const listContainer = getEl('item-list');
+            listContainer.innerHTML = '';
+            if (items.length === 0) {
+                 listContainer.innerHTML = '<p class="text-gray-500">등록된 품목이 없습니다.</p>';
+                 return;
+            }
+            items.forEach(item => {
+                const itemDiv = document.createElement('div');
+                itemDiv.className = 'flex justify-between items-center p-2 bg-gray-100 rounded';
+                itemDiv.innerHTML = `
+                    <span>${item.name}</span>
+                    <div>
+                        <button class="edit-item-btn text-blue-500 hover:text-blue-700 mr-2" data-id="${item.id}"><i class="fas fa-edit"></i></button>
+                        <button class="delete-item-btn text-red-500 hover:text-red-700" data-id="${item.id}"><i class="fas fa-trash"></i></button>
+                    </div>
+                `;
+                listContainer.appendChild(itemDiv);
+            });
+            
+            listContainer.querySelectorAll('.edit-item-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const id = e.currentTarget.dataset.id;
+                    const itemToEdit = items.find(i => i.id === id);
+                    openItemModal(itemToEdit);
+                });
+            });
+            listContainer.querySelectorAll('.delete-item-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const id = e.currentTarget.dataset.id;
+                    showConfirm('정말로 이 품목을 삭제하시겠습니까? 관련된 모든 거래 내역도 함께 조회되지 않을 수 있습니다.', async () => {
+                         try {
+                            await itemsCol.doc(id).delete();
+                        } catch (error) {
+                             console.error("Error deleting item:", error);
+                             showAlert('품목 삭제에 실패했습니다.');
+                        }
+                    });
+                });
+            });
+        }
+        
+        function resetItems() {
+            showConfirm('정말로 모든 품목을 삭제하고 초기 목록으로 재설정하시겠습니까? 이 작업은 되돌릴 수 없습니다.', async () => {
+                try {
+                    const snapshot = await itemsCol.get();
+                    const batch = db.batch();
+                    snapshot.docs.forEach(doc => batch.delete(doc.ref));
+                    await batch.commit();
+                    
+                    await addInitialItems();
+                    showAlert('품목 목록을 초기 상태로 재설정했습니다.');
+                } catch (error) {
+                    console.error("Error resetting items:", error);
+                    showAlert('품목 재설정 중 오류가 발생했습니다.');
+                }
+            });
+        }
+        
+        // --- Transaction Management ---
+        async function saveTransaction() {
+            const date = getEl('transaction-date').value;
+            const itemId = getEl('item-select').value;
+            const incoming = parseInt(getEl('incoming-qty').value) || 0;
+            const outgoing = parseInt(getEl('outgoing-qty').value) || 0;
+            const details = getEl('details').value.trim();
+
+            if (!date || !itemId || (incoming === 0 && outgoing === 0)) {
+                showAlert('날짜, 품목을 선택하고 입고 또는 출고 수량을 입력해주세요.');
+                return;
+            }
+
+            const selectedItem = items.find(i => i.id === itemId);
+
+            const transactionData = {
+                date,
+                itemId,
+                itemName: selectedItem.name,
+                incoming,
+                outgoing,
+                details
+            };
+
+            try {
+                await transactionsCol.add(transactionData);
+                getEl('incoming-qty').value = '';
+                getEl('outgoing-qty').value = '';
+                getEl('details').value = '';
+                showAlert('거래 내역이 성공적으로 저장되었습니다.');
+                calculateAndRenderInventory(null);
+            } catch (error) {
+                console.error("Error saving transaction:", error);
+                showAlert('거래 내역 저장에 실패했습니다.');
+            }
+        }
+
+        // --- Stock Adjustment ---
+        function openStockAdjustmentModal(item) {
+            getEl('adjustment-item-name').textContent = item.name;
+            getEl('adjustment-item-id').value = item.id;
+            getEl('adjustment-item-current-stock').value = item.stock;
+            getEl('new-stock-qty').value = item.stock;
+            getEl('stock-adjustment-modal').classList.remove('hidden');
+        }
+
+        function closeStockAdjustmentModal() {
+            getEl('stock-adjustment-modal').classList.add('hidden');
+        }
+
+        async function saveStockAdjustment() {
+            const itemId = getEl('adjustment-item-id').value;
+            const currentStock = parseInt(getEl('adjustment-item-current-stock').value);
+            const newStock = parseInt(getEl('new-stock-qty').value);
+
+            if (isNaN(newStock)) {
+                showAlert('새로운 재고 수량을 숫자로 입력해주세요.');
+                return;
+            }
+
+            const difference = newStock - currentStock;
+
+            if (difference === 0) {
+                closeStockAdjustmentModal();
+                return;
+            }
+
+            const selectedItem = items.find(i => i.id === itemId);
+            const adjustmentTransaction = {
+                date: getLocalDate(),
+                itemId: itemId,
+                itemName: selectedItem.name,
+                incoming: difference > 0 ? difference : 0,
+                outgoing: difference < 0 ? -difference : 0,
+                details: "재고 실사 조정"
+            };
+
+            try {
+                await transactionsCol.add(adjustmentTransaction);
+                showAlert('재고 수량이 성공적으로 조정되었습니다.');
+                closeStockAdjustmentModal();
+                calculateAndRenderInventory(null);
+            } catch (error) {
+                console.error("Error saving stock adjustment:", error);
+                showAlert('재고 조정에 실패했습니다.');
+            }
+        }
+
+        // --- Announcement Management ---
+        async function saveAnnouncement() {
+            const text = getEl('announcement-input').value.trim();
+            try {
+                await announcementsCol.doc('current').set({ text, updatedAt: new Date() });
+                showAlert('공지사항이 저장되었습니다.');
+            } catch (error) {
+                console.error("Error saving announcement:", error);
+                showAlert('공지사항 저장에 실패했습니다.');
+            }
+        }
+        
+        // --- UI Rendering ---
+        function populateItemDropdown() {
+            const select = getEl('item-select');
+            select.innerHTML = '<option value="">품목을 선택하세요</option>';
+            items.forEach(item => {
+                const option = document.createElement('option');
+                option.value = item.id;
+                option.textContent = item.name;
+                select.appendChild(option);
+            });
+        }
+
+        function populateReportFilterDropdown() {
+            const select = getEl('report-item-filter');
+            select.innerHTML = '<option value="">전체 품목</option>';
+            items.forEach(item => {
+                const option = document.createElement('option');
+                option.value = item.id;
+                option.textContent = item.name;
+                select.appendChild(option);
+            });
+        }
+        
+        async function calculateAndRenderInventory(allTransactions = null) {
+            let transactionsToProcess = allTransactions;
+            if (!transactionsToProcess) {
+                const snapshot = await transactionsCol.get();
+                transactionsToProcess = snapshot.docs.map(doc => doc.data());
+            }
+
+            const inventory = {};
+            items.forEach(item => {
+                inventory[item.id] = { ...item, stock: 0 };
+            });
+
+            transactionsToProcess.forEach(t => {
+                if (inventory[t.itemId]) {
+                    inventory[t.itemId].stock += t.incoming;
+                    inventory[t.itemId].stock -= t.outgoing;
+                }
+            });
+
+            const tbody = getEl('inventory-status-body');
+            tbody.innerHTML = '';
+            const sortedInventory = Object.values(inventory).sort((a,b) => a.name.localeCompare(b.name));
+
+            if (sortedInventory.length === 0) {
+                 tbody.innerHTML = '<tr><td colspan="3" class="text-center py-4 text-gray-500">표시할 재고 정보가 없습니다.</td></tr>';
+            } else {
+                sortedInventory.forEach(item => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${item.name}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 text-right">${item.stock.toLocaleString()}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-center text-sm">
+                            <button class="adjust-stock-btn text-indigo-600 hover:text-indigo-900" data-id="${item.id}">조정</button>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
+
+            tbody.querySelectorAll('.adjust-stock-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const id = e.currentTarget.dataset.id;
+                    const itemToAdjust = sortedInventory.find(i => i.id === id);
+                    openStockAdjustmentModal(itemToAdjust);
+                });
+            });
+
+            const lowStockAlertsContainer = getEl('low-stock-alerts-container');
+            const lowStockList = getEl('low-stock-list');
+            lowStockList.innerHTML = '';
+            const lowStockItems = sortedInventory.filter(item => item.stock < 5);
+
+            if (lowStockItems.length > 0) {
+                lowStockAlertsContainer.className = 'bg-red-50 border-l-4 border-red-500 p-6 rounded-lg shadow-md';
+                lowStockAlertsContainer.querySelector('h2').className = 'text-xl font-semibold text-red-800 mb-4';
+                
+                lowStockItems.forEach(item => {
+                    const li = document.createElement('li');
+                    li.className = 'text-red-700 flex items-center';
+                    li.innerHTML = `<i class="fas fa-exclamation-triangle mr-3"></i><span><strong>${item.name}</strong> - 현재 재고: ${item.stock}개. <strong>발주요망!</strong></span>`;
+                    lowStockList.appendChild(li);
+                });
+            } else {
+                lowStockAlertsContainer.className = 'bg-green-50 border-l-4 border-green-500 p-6 rounded-lg shadow-md';
+                lowStockAlertsContainer.querySelector('h2').className = 'text-xl font-semibold text-green-800 mb-4';
+                const li = document.createElement('li');
+                li.className = 'text-green-700 flex items-center';
+                li.innerHTML = `<i class="fas fa-check-circle mr-2"></i>재고 부족 품목이 없습니다.`;
+                lowStockList.appendChild(li);
+            }
+        }
+        
+        // --- Reporting ---
+        async function generateReport() {
+            const start = getEl('start-date').value;
+            const end = getEl('end-date').value;
+            const selectedItemId = getEl('report-item-filter').value;
+
+            if (!start || !end) {
+                showAlert('조회할 시작 날짜와 종료 날짜를 모두 선택해주세요.');
+                return;
+            }
+            
+            let reportHTML = '';
+            let reportTitleText = '';
+            let reportPeriodText = `기간: ${start} ~ ${end}`;
+
+            if (selectedItemId) {
+                const selectedItem = items.find(i => i.id === selectedItemId);
+                reportTitleText = `"${selectedItem.name}" 자재수불대장`;
+                
+                const allItemTransactionsSnapshot = await transactionsCol.where("itemId", "==", selectedItemId).get();
+                const allItemTransactions = allItemTransactionsSnapshot.docs.map(doc => doc.data());
+
+                let previousStock = 0;
+                allItemTransactions.filter(t => t.date < start).forEach(t => {
+                    previousStock += (t.incoming || 0) - (t.outgoing || 0);
+                });
+
+                const dailySummary = {};
+                allItemTransactions.filter(t => t.date >= start && t.date <= end).forEach(t => {
+                    if (!dailySummary[t.date]) {
+                        dailySummary[t.date] = { incoming: 0, outgoing: 0, details: [] };
+                    }
+                    dailySummary[t.date].incoming += t.incoming || 0;
+                    dailySummary[t.date].outgoing += t.outgoing || 0;
+                    if (t.details) dailySummary[t.date].details.push(t.details);
+                });
+
+                const sortedDates = Object.keys(dailySummary).sort();
+                let tableBodyHTML = '';
+                if (sortedDates.length === 0) {
+                    tableBodyHTML = '<tr><td colspan="6" class="text-center py-4 text-gray-500">해당 기간에 조회된 내역이 없습니다.</td></tr>';
+                } else {
+                    let currentStock = previousStock;
+                    sortedDates.forEach(date => {
+                        const day = dailySummary[date];
+                        const dayStartStock = currentStock;
+                        currentStock += day.incoming - day.outgoing;
+                        tableBodyHTML += `
+                            <tr>
+                                <td class="border px-4 py-2">${date}</td>
+                                <td class="border px-4 py-2 text-right">${dayStartStock.toLocaleString()}</td>
+                                <td class="border px-4 py-2 text-right text-blue-600 font-medium">${day.incoming > 0 ? day.incoming.toLocaleString() : '-'}</td>
+                                <td class="border px-4 py-2 text-right text-red-600 font-medium">${day.outgoing > 0 ? day.outgoing.toLocaleString() : '-'}</td>
+                                <td class="border px-4 py-2 text-right font-bold">${currentStock.toLocaleString()}</td>
+                                <td class="border px-4 py-2 text-sm">${day.details.join(', ')}</td>
+                            </tr>
+                        `;
+                    });
+                }
+                reportHTML = `<table class="min-w-full divide-y divide-gray-200" id="report-table"><thead><tr>
+                    <th class="px-4 py-2 text-left text-sm font-semibold">날짜</th>
+                    <th class="px-4 py-2 text-right text-sm font-semibold">전일재고</th>
+                    <th class="px-4 py-2 text-right text-sm font-semibold">입고</th>
+                    <th class="px-4 py-2 text-right text-sm font-semibold">출고</th>
+                    <th class="px-4 py-2 text-right text-sm font-semibold">현재재고</th>
+                    <th class="px-4 py-2 text-left text-sm font-semibold">출고내용</th>
+                </tr></thead><tbody>${tableBodyHTML}</tbody></table>`;
+
+            } else {
+                 reportTitleText = '전체 재고 변동 내역';
+                 
+                const allTransactionsSnapshot = await transactionsCol.get();
+                const allTransactions = allTransactionsSnapshot.docs.map(doc => doc.data());
+
+                const initialStocks = {};
+                items.forEach(item => { initialStocks[item.id] = 0; });
+                allTransactions.filter(t => t.date < start).forEach(t => {
+                    if (initialStocks[t.itemId] !== undefined) {
+                        initialStocks[t.itemId] += (t.incoming || 0) - (t.outgoing || 0);
+                    }
+                });
+
+                let periodTransactions = allTransactions.filter(t => t.date >= start && t.date <= end);
+                periodTransactions.sort((a, b) => (a.date > b.date) ? 1 : (a.itemName > b.itemName) ? 1 : -1);
+                 
+                let tableBodyHTML = '';
+                if (periodTransactions.length === 0) {
+                    tableBodyHTML = '<tr><td colspan="6" class="text-center py-4 text-gray-500">해당 기간에 조회된 내역이 없습니다.</td></tr>';
+                } else {
+                    let runningStocks = { ...initialStocks };
+                    periodTransactions.forEach(t => {
+                        if (runningStocks[t.itemId] !== undefined) {
+                            runningStocks[t.itemId] += (t.incoming || 0) - (t.outgoing || 0);
+                            tableBodyHTML += `
+                                <tr>
+                                    <td class="border px-4 py-2">${t.date}</td>
+                                    <td class="border px-4 py-2">${t.itemName}</td>
+                                    <td class="border px-4 py-2 text-right text-blue-600 font-medium">${t.incoming > 0 ? t.incoming.toLocaleString() : '-'}</td>
+                                    <td class="border px-4 py-2 text-right text-red-600 font-medium">${t.outgoing > 0 ? t.outgoing.toLocaleString() : '-'}</td>
+                                    <td class="border px-4 py-2 text-right font-bold">${runningStocks[t.itemId].toLocaleString()}</td>
+                                    <td class="border px-4 py-2">${t.details || ''}</td>
+                                </tr>
+                            `;
+                        }
+                    });
+                }
+                reportHTML = `<table class="min-w-full divide-y divide-gray-200" id="report-table"><thead><tr>
+                    <th class="px-4 py-2 text-left text-sm font-semibold">날짜</th>
+                    <th class="px-4 py-2 text-left text-sm font-semibold">자재명</th>
+                    <th class="px-4 py-2 text-right text-sm font-semibold">입고</th>
+                    <th class="px-4 py-2 text-right text-sm font-semibold">출고</th>
+                    <th class="px-4 py-2 text-right text-sm font-semibold">현재고</th>
+                    <th class="px-4 py-2 text-left text-sm font-semibold">출고내용</th>
+                </tr></thead><tbody>${tableBodyHTML}</tbody></table>`;
+            }
+            
+            const newWindow = window.open('', '_blank');
+            newWindow.document.write(getReportTemplate(reportTitleText, reportPeriodText, reportHTML));
+            newWindow.document.close();
+        }
+        
+        function getReportTemplate(title, period, content) {
+            return `
+                <!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>${title}</title>
+                <script src="https://cdn.tailwindcss.com"><\/script>
+                <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script>
+                <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
+                <style>body{font-family:'Inter','Noto Sans KR',sans-serif;padding:2rem;} @media print{.no-print{display:none;}}</style>
+                </head><body class="bg-gray-100">
+                <div class="max-w-5xl mx-auto bg-white p-8 rounded-lg shadow-lg">
+                    <h2 class="text-2xl font-bold mb-1 text-center" id="report-title">${title}</h2>
+                    <p class="text-center text-gray-600 mb-4" id="report-period">${period}</p>
+                    <div id="print-area">${content}</div>
+                    <div class="mt-6 flex justify-end gap-4 no-print">
+                        <button onclick="window.print()" class="bg-blue-600 text-white font-bold py-2 px-4 rounded-md hover:bg-blue-700"><i class="fas fa-print mr-2"></i>인쇄하기</button>
+                        <button onclick="exportToExcel()" class="bg-teal-600 text-white font-bold py-2 px-4 rounded-md hover:bg-teal-700"><i class="fas fa-file-excel mr-2"></i>엑셀로 내보내기</button>
+                    </div></div>
+                <script>
+                    function exportToExcel(){
+                        const reportTitle=document.getElementById('report-title').textContent;
+                        const reportPeriod=document.getElementById('report-period').textContent;
+                        const table=document.getElementById('report-table');
+                        const data=[[reportTitle],[reportPeriod],[]];
+                        const headers=[];
+                        table.querySelectorAll('thead th').forEach(th=>headers.push(th.textContent));
+                        data.push(headers);
+                        table.querySelectorAll('tbody tr').forEach(tr=>{
+                            const rowData=[];
+                            tr.querySelectorAll('td').forEach(td=>rowData.push(td.textContent));
+                            data.push(rowData);
+                        });
+                        const ws=XLSX.utils.aoa_to_sheet(data);
+                        const headerCount=headers.length||1;
+                        if(headerCount>0){ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:headerCount-1}},{s:{r:1,c:0},e:{r:1,c:headerCount-1}}];}
+                        const wb=XLSX.utils.book_new();
+                        XLSX.utils.book_append_sheet(wb,ws,"재고 내역");
+                        const fileName=\`\${reportTitle.replace(/"/g,'')}_\${reportPeriod.replace('기간: ','').replace(/\\s/g,'')}.xlsx\`;
+                        XLSX.writeFile(wb,fileName);
+                    }
+                <\/script></body></html>`;
+        }
+
+        async function importFromExcel(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array', cellDates:true });
+                    const sheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[sheetName];
+                    const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+
+                    let headerRowIndex = -1;
+                    let headers = [];
+                    for(let i=0; i < jsonData.length; i++) {
+                        const row = jsonData[i].map(String);
+                        if (row.includes('날짜') && row.includes('자재명')) {
+                            headerRowIndex = i;
+                            headers = row;
+                            break;
+                        }
+                    }
+
+                    if (headerRowIndex === -1) {
+                        showAlert('엑셀 파일에서 "날짜", "자재명" 등의 헤더를 찾을 수 없습니다. 내보내기한 파일 형식을 확인해주세요.');
+                        return;
+                    }
+
+                    const colMap = {
+                        date: headers.indexOf('날짜'),
+                        itemName: headers.indexOf('자재명'),
+                        incoming: headers.indexOf('입고'),
+                        outgoing: headers.indexOf('출고'),
+                        details: headers.indexOf('출고내용'),
+                    };
+
+                    const transactionsToSave = [];
+                    let errorCount = 0;
+                    
+                    for (let i = headerRowIndex + 1; i < jsonData.length; i++) {
+                        const row = jsonData[i];
+                        if (!row || row.length === 0) continue;
+
+                        const itemName = row[colMap.itemName]?.trim();
+                        const item = items.find(it => it.name === itemName);
+
+                        if (!item) {
+                            console.warn(`품목을 찾을 수 없습니다: ${itemName}`);
+                            errorCount++;
+                            continue;
+                        }
+                        
+                        let dateValue = row[colMap.date];
+                        let formattedDate;
+                        try {
+                             if (dateValue instanceof Date) {
+                                formattedDate = dateValue.toISOString().split('T')[0];
+                            } else if (typeof dateValue === 'number') {
+                                const excelEpoch = new Date(1899, 11, 30);
+                                const dateObj = new Date(excelEpoch.getTime() + dateValue * 86400000);
+                                formattedDate = dateObj.toISOString().split('T')[0];
+                            } else if (typeof dateValue === 'string') {
+                                // YYYY-MM-DD or MM/DD/YYYY etc.
+                                formattedDate = new Date(dateValue).toISOString().split('T')[0];
+                            } else {
+                                throw new Error("Invalid date type");
+                            }
+                        } catch(e) {
+                             console.warn('잘못된 날짜 형식:', row);
+                             errorCount++;
+                             continue;
+                        }
+
+
+                        transactionsToSave.push({
+                            date: formattedDate,
+                            itemId: item.id,
+                            itemName: item.name,
+                            incoming: parseInt(row[colMap.incoming]) || 0,
+                            outgoing: parseInt(row[colMap.outgoing]) || 0,
+                            details: row[colMap.details] || '',
+                        });
+                    }
+
+                    if (transactionsToSave.length > 0) {
+                        const batch = db.batch();
+                        transactionsToSave.forEach(tx => {
+                            const docRef = transactionsCol.doc();
+                            batch.set(docRef, tx);
+                        });
+                        await batch.commit();
+                    }
+
+                    let successMsg = `${transactionsToSave.length}개의 거래 내역을 성공적으로 불러왔습니다.`;
+                    if (errorCount > 0) {
+                        successMsg += `\n${errorCount}개의 행은 품목명을 찾을 수 없거나 형식이 맞지 않아 건너뛰었습니다.`;
+                    }
+                    showAlert(successMsg);
+                    calculateAndRenderInventory(null);
+
+                } catch (error) {
+                    console.error("Error importing from Excel:", error);
+                    showAlert('엑셀 파일을 처리하는 중 오류가 발생했습니다.');
+                } finally {
+                    getEl('excel-import-input').value = '';
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+    </script>
+
+</body>
+</html>
+
